@@ -1,0 +1,12 @@
+{
+  "id": "SFS-24",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e803000000000000070063036f72646800000000",
+  "rules": {
+    "rejectinscription": true
+  },
+  "expect": {
+    "shape": "inscription",
+    "decision": "mark",
+    "reason": "inscription"
+  }
+}

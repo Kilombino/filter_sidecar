@@ -1,0 +1,12 @@
+{
+  "id": "SFS-10",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e803000000000000066a043d3a780000000000",
+  "rules": {
+    "rejectswapmemo": true
+  },
+  "expect": {
+    "shape": "swap-memo",
+    "decision": "mark",
+    "reason": "swapmemo"
+  }
+}

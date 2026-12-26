@@ -595,15 +595,15 @@ def scan(
         marked.pop(txid, None)
     for txid, reason in want.items():
         if txid in marked:
+            if dry_run and marked[txid] != reason:
+                mark(node, txid, delta, reason, dry_run)
             marked[txid] = reason
             continue
         mark(node, txid, delta, reason, dry_run)
-        if not dry_run:
-            marked[txid] = reason
+        marked[txid] = reason
     for txid in [txid for txid in marked if txid in live and txid not in want]:
         unmark(node, txid, delta, dry_run)
-        if not dry_run:
-            marked.pop(txid, None)
+        marked.pop(txid, None)
     blocked = sum(1 for txid in marked if txid in live)
     return {
         "mempool": len(live),

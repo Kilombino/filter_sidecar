@@ -1,0 +1,12 @@
+{
+  "id": "SFS-14",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e803000000000000066a045341542b00000000",
+  "rules": {
+    "rejectcoredao": true
+  },
+  "expect": {
+    "shape": "core-dao-tag",
+    "decision": "mark",
+    "reason": "coredao"
+  }
+}

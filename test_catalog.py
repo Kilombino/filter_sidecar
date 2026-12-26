@@ -66,6 +66,13 @@ class CatalogTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             ui.import_private_shape({"id": "two", "kind": "spam", "title": "Duplicate"}, self.packaged)
 
+    def test_a_sample_beside_a_shape_is_not_downloaded(self):
+        result = self.sync("SFS-29.sample", "public-one")
+        self.assertEqual(result["added"], ["public-one"])
+        self.assertEqual([row["id"] for row in board.load_shapes(self.packaged)], ["public-one"])
+        self.assertFalse(ui.catalog_id("SFS-29.sample"))
+        self.assertTrue(ui.catalog_id("SFS-29"))
+
     def test_existing_private_file_is_private_even_without_transfer_field(self):
         shape_catalog.write_json(self.state / "shapes.local.json", {"shapes": [{"id": "existing", "title": "local"}]})
         self.assertIs(board.load_shapes(self.packaged)[0]["transfer"], False)

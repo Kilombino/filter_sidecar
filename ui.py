@@ -88,6 +88,11 @@ def shape_pull_request(shape_id: str) -> dict:
     }
 
 
+def catalog_id(item: str) -> bool:
+    """A shape id. SFS-29.sample.json sits beside the shape and is not a download."""
+    return isinstance(item, str) and ".sample" not in item and item.replace("-", "").isalnum()
+
+
 def sync_shapes(packaged: Path | None = None) -> dict:
     """Download public additions to the shared state volume."""
     packaged = packaged or HERE / "shapes.json"
@@ -101,7 +106,7 @@ def sync_shapes(packaged: Path | None = None) -> dict:
         return {"error": f"The shape repo is not reachable ({exc}). Local files are in shapes/."}
     if not isinstance(index, dict) or not isinstance(index.get("ids"), list):
         return {"error": "The shape repository returned an invalid index.", "added": []}
-    remote_ids = [item for item in index["ids"] if isinstance(item, str) and item.replace("-", "").isalnum()]
+    remote_ids = [item for item in index["ids"] if catalog_id(item)]
     pending = {}
     for shape_id in remote_ids:
         if shape_id in have or shape_id in pending:
@@ -349,22 +354,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"peers": rows})
                 return
             if self.path == "/api/explain":
+                trial = incoming.get("trial")
                 raw_hex = str(incoming.get("raw") or "").strip()
                 if not raw_hex:
-                    txid = str(incoming.get("txid") or "").strip()
-                    if not txid:
-                        raise ValueError("give a raw transaction or a txid")
                     import sidecar
                     node = sidecar.Node(board._config_for_log(self.log_path))
-                    fetched = node.call("getrawtransaction", [txid])
-                    if not isinstance(fetched, str):
-                        raise ValueError("transaction was not found")
-                    raw_hex = fetched
+                    self._json(200, board.explain_from_node(node, incoming.get("txid"), previous, trial))
+                    return
                 try:
                     raw = bytes.fromhex(raw_hex)
                 except ValueError as exc:
                     raise ValueError("raw transaction is not hex") from exc
-                self._json(200, board.explain_tx(raw, previous))
+                applied, sat_vb = board.apply_trial(previous, trial)
+                traced = board.explain_tx(raw, applied, sat_vb=sat_vb)
+                if trial:
+                    traced["trial"] = True
+                self._json(200, traced)
                 return
             if self.path == "/api/test":
                 sat = incoming.get("sat_vb")

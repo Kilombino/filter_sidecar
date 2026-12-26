@@ -1616,6 +1616,97 @@ def tx_reject_reason(
     return None
 
 
+def _payload_text(payload: bytes) -> str:
+    if not payload:
+        return "OP_RETURN"
+    if _printable(payload):
+        return "OP_RETURN " + payload[:24].decode("ascii")
+    return "OP_RETURN " + payload[:8].hex()
+
+
+def match_why(
+    raw: bytes, reason: str | None, flags: dict, *,
+    fee: int | None = None, weight: int | None = None, sigops: int | None = None,
+) -> str | None:
+    """Short fact for one reason. None when there is no reason."""
+    if not reason:
+        return None
+    parts = _tx_parts(raw)
+    vin = parts[0] if parts else 0
+    outputs = parts[1] if parts else []
+    witnesses = parts[2] if parts else []
+    if reason == "dustspray":
+        ceiling = flags.get("dustspray_sat_max")
+        ceiling = int(ceiling) if isinstance(ceiling, int) and ceiling > 0 else 1000
+        tiny = sum(1 for value, script in outputs if script[:1] != b"\x6a" and 0 < value < ceiling)
+        return f"{tiny} outputs under {ceiling} sats"
+    if reason == "fanout":
+        kept = sum(1 for _value, script in outputs if not script or script[:1] != b"\x6a")
+        return f"{kept} kept outputs from {vin} inputs"
+    if reason == "opreturnstack":
+        count = sum(1 for _value, script in outputs if script[:1] == b"\x6a")
+        return f"{count} OP_RETURN outputs"
+    if reason == "heavytapscript":
+        longest = 0
+        for items in witnesses:
+            revealed = _tapscript(items)
+            if revealed is not None:
+                longest = max(longest, len(revealed))
+        return f"{longest} tapscript bytes"
+    if reason == "fakeoutput":
+        same = 0
+        value_sat = None
+        for value, script in outputs:
+            if len(script) == 34 and script[0] == 0x00 and script[1] == 0x20:
+                if value_sat is None or value == value_sat:
+                    value_sat = value
+                    same += 1
+        if value_sat is None:
+            return f"{same} equal outputs"
+        return f"{same} outputs at {value_sat} sats"
+    if reason == "manysigs" and isinstance(sigops, int):
+        return f"{sigops} signature checks"
+    if reason == "minfeerate" and isinstance(fee, int) and isinstance(weight, int) and weight > 0:
+        vsize = max(1, weight // 4)
+        return f"{fee} sats for {vsize} vbytes"
+    if reason == "dust":
+        rate = flags.get("dust_sat_per_kvb")
+        small = []
+        if isinstance(rate, int) and rate > 0:
+            for value, script in outputs:
+                if script[:1] != b"\x6a" and value < _dust_threshold(script, rate):
+                    small.append(value)
+        if small:
+            return f"{min(small)} sat output under the dust line"
+        return "output under the dust line"
+    if reason == "parasite":
+        return "locktime 21"
+    if reason in ("datacarrier", "datacarriersize", "opreturntext", "opreturndata", "swapmemo", "babylon", "coredao", "bip47", "acme", "stacks", "token", "runestone"):
+        for _value, script in outputs:
+            payload = _opreturn_payload(script)
+            if payload is None and not (len(script) >= 2 and script[0] == 0x6A and script[1] == 0x5D):
+                continue
+            if reason == "runestone":
+                return "OP_RETURN OP_13"
+            if payload is None:
+                continue
+            return _payload_text(payload)
+        return "OP_RETURN"
+    if reason == "bareinscription":
+        return "bare inscription"
+    if reason == "inscription":
+        return "inscription envelope"
+    if reason == "deadbranch":
+        return "dead branch"
+    if reason == "bareenvelope":
+        return "bare envelope"
+    if reason == "fakemultisig":
+        return "multisig above the key limit"
+    if reason == "unverifiedkey":
+        return "unverified key"
+    return reason
+
+
 def witness_commitment_hex(wtxid_hexes: list[str]) -> str:
     """BIP141 commitment for a coinbase whose witness reserved value is 32 zeros.
 

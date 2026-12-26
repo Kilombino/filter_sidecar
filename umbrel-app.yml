@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: sift
 category: bitcoin
 name: Sift
-version: "0.1.5"
+version: "0.1.6"
 tagline: Mark mempool spam out of the block Knots builds
 description: >-
   Sift watches the mempool of the Bitcoin app you connect and marks spam so
@@ -33,6 +33,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  The node ban list is applied to the sidecar. A banned address is not dialed, saved, or offered to other sidecars.
+  POST /api/explain traces one transaction. A dry run prints each would-mark once. Example transactions sit beside their shapes and are not downloaded.
 submitter: Maveth
 submission: https://github.com/Maveth/filter_sidecar

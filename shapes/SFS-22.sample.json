@@ -1,0 +1,12 @@
+{
+  "id": "SFS-22",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e803000000000000076a0568656c6c6f00000000",
+  "rules": {
+    "rejectopreturntext": true
+  },
+  "expect": {
+    "shape": "opreturn-text",
+    "decision": "mark",
+    "reason": "opreturntext"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "SFS-13",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e803000000000000076a0562626e317800000000",
+  "rules": {
+    "rejectbabylon": true
+  },
+  "expect": {
+    "shape": "babylon-tag",
+    "decision": "mark",
+    "reason": "babylon"
+  }
+}

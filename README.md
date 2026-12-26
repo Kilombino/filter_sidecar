@@ -32,6 +32,20 @@ python3 sidecar.py config.json
 
 Put the node login only in `config.json`. That file is not committed. `config.json.example` leaves the user and the password empty and points at `127.0.0.1`. Use a cookie file or fill in the user and password locally. `dry_run` is off unless that file sets it true. With it on, the log names the transactions and the node is not changed. A node restart forgets the marks. The next poll walks the mempool again.
 
+## Check one transaction
+
+`POST /api/explain` takes `{"txid":"..."}` or `{"raw":"<hex>"}` and returns the trace for the rules on this node. The call does not mark the transaction.
+
+The trace has `shapes`, `whitelists`, `spam_reason`, `decision`, `decided_by`, and `decision_why`. Each shape includes `why`, such as the output count and sat line. A spam shape and a whitelist pass can both be present. A txid that is still in the mempool also returns `fee_sat`, `weight`, and the descendant package from base fees. When the transaction itself is clean and a mempool ancestor would be marked, `child_of` names that ancestor and the decision is `child of` that reason. `sigops` is empty when the node does not put that count on the mempool entry.
+
+`trial` is optional and is not written: `{"rules": {"rejectparasites": false}, "sat_vb": 3}`. It can name a dust line or a Knots switch the settings page will not save.
+
+The main page and the settings page show the curl with the address the page was opened on. Replace `TXID`. The settings copy stays if the main page later shows the mempool.
+
+## Samples
+
+`shapes/SFS-29.sample.json` sits beside `shapes/SFS-29.json`. It is an example from this program's own tests: `id`, `raw`, `rules`, and `expect`. `fee`, `weight`, `sigops`, and `sat_vb` are included when that check needs them. The download skips any id containing `.sample`. The marker does not load these files, and they are not offered to peers. The unit test reads each sample and checks the explain result.
+
 ## Page
 
 ```

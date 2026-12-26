@@ -1,0 +1,12 @@
+{
+  "id": "SFS-12",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e803000000000000066a046f6d6e6900000000",
+  "rules": {
+    "rejecttokenmessages": true
+  },
+  "expect": {
+    "shape": "omni",
+    "decision": "mark",
+    "reason": "token"
+  }
+}

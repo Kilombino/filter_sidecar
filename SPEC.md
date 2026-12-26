@@ -66,7 +66,7 @@ Block size, coin-age priority space, and maximum block weight are not filter opt
 
 ## Screens
 
-The page lists spam and whitelist as rows, keeps those rows at the top, and opens settings from the gear. The gear holds the peer search, accepting signed packages, importing a private shape, downloading missing shapes, the node's policy lines, a sample `bitcoin.conf`, the log, and the inbox. `/settings` is the long rules form. The page does not write `bitcoin.conf`.
+The page lists spam and whitelist as rows, keeps those rows at the top, and opens settings from the gear. The home page and the gear both show the curl for `POST /api/explain` with a txid. The gear copy stays if the home page later shows the mempool. `/settings` shows the same curl. The gear holds the peer search, accepting signed packages, importing a private shape, downloading missing shapes, the node's policy lines, a sample `bitcoin.conf`, the log, and the inbox. `/settings` is the long rules form. The page does not write `bitcoin.conf`. A `shapes/<id>.sample.json` file is an example transaction beside that shape. The download skips it.
 
 ### Filter
 

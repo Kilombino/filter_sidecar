@@ -3,9 +3,10 @@ import { v5 } from './v5'
 import { v012 } from './v012'
 import { v013 } from './v013'
 import { v0131 } from './v0131'
+import { v014 } from './v014'
 import { current } from './current'
 
 export const versionGraph = VersionGraph.of({
   current,
-  other: [v5, v012, v013, v0131],
+  other: [v5, v012, v013, v0131, v014],
 })

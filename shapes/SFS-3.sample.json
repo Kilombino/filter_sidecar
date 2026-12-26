@@ -1,0 +1,12 @@
+{
+  "id": "SFS-3",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e8030000000000000a6a08434e54525052545900000000",
+  "rules": {
+    "rejectcounterparty": true
+  },
+  "expect": {
+    "shape": "counterparty",
+    "decision": "mark",
+    "reason": "token"
+  }
+}

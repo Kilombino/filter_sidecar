@@ -116,6 +116,154 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(cleared["decided_by"], "whitelist_commitment_32")
         self.assertEqual(cleared["whitelists"][0]["id"], "whitelist_commitment_32")
 
+    def test_each_shape_sample_explains(self):
+        import board
+        folder = Path(__file__).resolve().parent / "shapes"
+        samples = sorted(folder.glob("*.sample.json"))
+        self.assertGreaterEqual(len(samples), 28)
+        index = json.loads((folder / "index.json").read_text())["ids"]
+        for path in samples:
+            sample = json.loads(path.read_text())
+            self.assertEqual(path.name, f"{sample['id']}.sample.json")
+            self.assertNotIn(sample["id"] + ".sample", index)
+            extra = {key: sample[key] for key in ("fee", "weight", "sigops", "sat_vb") if key in sample}
+            traced = board.explain_tx(bytes.fromhex(sample["raw"]), sample["rules"], **extra)
+            expect = sample["expect"]
+            found = [row for row in traced["shapes"] if row["id"] == expect["shape"]]
+            self.assertTrue(found, path.name)
+            self.assertTrue(found[0].get("why"), path.name)
+            self.assertEqual(traced["decision"], expect["decision"], path.name)
+            self.assertEqual(traced["decided_by"], expect["reason"], path.name)
+            self.assertTrue(traced["decision_why"], path.name)
+
+    def test_explain_says_why_and_keeps_datacarrier_beside_the_shape(self):
+        import board
+        spray = _pay_many(10, value=999)
+        flags = {"rejectdustspray": True, "dustspray_count_min": 10, "dustspray_sat_max": 1000}
+        traced = board.explain_tx(spray, flags)
+        shape = next(row for row in traced["shapes"] if row["id"] == "dust-spray")
+        self.assertEqual(shape["why"], "10 outputs under 1000 sats")
+        self.assertEqual(traced["decision_why"], "10 outputs under 1000 sats")
+        commit = _one_output(b"\x6a\x20" + b"\xab" * 32)
+        both = board.explain_tx(commit, {"datacarrier": False})
+        self.assertEqual(both["decided_by"], "datacarrier")
+        self.assertIn("opreturn-data", [row["id"] for row in both["shapes"]])
+        self.assertIn("OP_RETURN", both["decision_why"])
+        self.assertTrue(both["shapes"][0]["why"])
+
+    def test_a_clean_child_is_marked_with_its_parent(self):
+        import board
+        parent_txid = "ab" * 32
+        child_txid = "cd" * 32
+        parent = _pay_many(1, value=1)
+        child = _one_output(b"\x00\x14" + b"\x22" * 20)
+        # The one-output helper spends a zero txid. Point it at the parent.
+        child = child[:5] + bytes.fromhex(parent_txid)[::-1] + child[37:]
+        rules = {"dust_sat_per_kvb": 3000}
+
+        class Node:
+            def call(self, method, params):
+                if method == "getrawtransaction" and params[0] == child_txid:
+                    return {"hex": child.hex(), "weight": 400} if len(params) == 2 else child.hex()
+                if method == "getrawtransaction" and params[0] == parent_txid:
+                    return parent.hex()
+                if method == "getmempoolentry" and params[0] == child_txid:
+                    return {"fees": {"base": 0.00000100}, "weight": 400, "descendantcount": 1}
+                if method == "getmempoolentry" and params[0] == parent_txid:
+                    return {"fees": {"base": 0.00000100}, "weight": 400, "descendantcount": 1}
+                if method == "getmempoolancestors":
+                    return [parent_txid]
+                if method == "getmempooldescendants":
+                    return {}
+                raise RuntimeError(method)
+
+        traced = board.explain_from_node(Node(), child_txid, rules)
+        self.assertEqual(traced["decision"], "mark")
+        self.assertEqual(traced["decided_by"], "child of dust")
+        self.assertEqual(traced["child_of"]["txid"], parent_txid)
+        self.assertEqual(traced["child_of"]["reason"], "dust")
+        self.assertIn(parent_txid, traced["decision_why"])
+
+    def test_a_trial_can_name_a_node_line_the_page_will_not_save(self):
+        import board
+        raw = _pay_many(1, value=1)
+        saved = {}
+        named = board.explain_tx(raw, saved, sat_vb=3)
+        self.assertIn("dust-output", [row["id"] for row in named["shapes"]])
+        self.assertEqual(named["decision"], "allow")
+        trial = {"rules": {"dust_sat_per_kvb": 3000}, "sat_vb": 3}
+        applied, dial = board.apply_trial(saved, trial)
+        self.assertEqual(saved, {})
+        traced = board.explain_tx(raw, applied, sat_vb=dial)
+        self.assertEqual(traced["decision"], "mark")
+        self.assertEqual(traced["decided_by"], "dust")
+        cat = _one_output(b"\x00\x14" + b"\x11" * 20)
+        cat = cat[:-4] + (21).to_bytes(4, "little")
+        locked = {"rejectparasites": True}
+        off, _dial = board.apply_trial(locked, {"rules": {"rejectparasites": False}})
+        self.assertTrue(locked["rejectparasites"])
+        self.assertEqual(board.explain_tx(cat, off)["decision"], "allow")
+        self.assertEqual(board.explain_tx(cat, locked)["decision"], "mark")
+
+    def test_two_whitelists_disagree_on_one_transaction(self):
+        import board
+        commit = _one_output(b"\x6a\x20" + b"\xab" * 32)
+        rules = {
+            "datacarrier": False,
+            "whitelist_commitment_32": True,
+            "whitelist_empty_opreturn": True,
+        }
+        traced = board.explain_tx(commit, rules)
+        self.assertEqual([row["id"] for row in traced["whitelists"]], ["whitelist_commitment_32"])
+        self.assertEqual(traced["decision"], "allow")
+        self.assertEqual(traced["decided_by"], "whitelist_commitment_32")
+
+    def test_a_txid_uses_the_mempool_fee_and_package(self):
+        import board
+        raw = _pay_many(1, value=10000)
+        txid = "ab" * 32
+        entry = {
+            "fees": {"base": 0.00000100, "descendant": -9999999.999},
+            "weight": 400,
+            "descendantcount": 2,
+            "descendantsize": 100,
+        }
+
+        class Node:
+            def __init__(self, mempool):
+                self.mempool = mempool
+
+            def call(self, method, params):
+                if method == "getrawtransaction" and params == [txid, True]:
+                    return {"hex": raw.hex(), "weight": 400}
+                if method == "getrawtransaction" and params == [txid]:
+                    return raw.hex()
+                if method == "getmempoolentry":
+                    if self.mempool is None:
+                        raise RuntimeError("getmempoolentry: missing")
+                    return self.mempool
+                if method == "getmempooldescendants":
+                    return {"cd" * 32: {"fees": {"base": 0.00000200}}}
+                raise RuntimeError(method)
+
+        rules = {"minfee_sift": True, "minfeerate_sat_vb": 2}
+        marked = board.explain_from_node(Node(entry), txid, rules)
+        self.assertTrue(marked["in_mempool"])
+        self.assertEqual(marked["fee_sat"], 100)
+        self.assertEqual(marked["weight"], 400)
+        self.assertEqual(marked["package_fee_sat"], 300)
+        self.assertEqual(marked["package_vsize"], 100)
+        self.assertEqual(marked["decision"], "mark")
+        self.assertEqual(marked["decided_by"], "minfeerate")
+        paid = dict(rules, whitelist_package_paid=True, package_paid_sat_vb=1)
+        cleared = board.explain_from_node(Node(entry), txid, paid)
+        self.assertEqual(cleared["decision"], "allow")
+        self.assertEqual(cleared["decided_by"], "whitelist_package_paid")
+        gone = board.explain_from_node(Node(None), txid, rules)
+        self.assertFalse(gone["in_mempool"])
+        self.assertIsNone(gone["fee_sat"])
+        self.assertEqual(gone["decision"], "allow")
+
     def test_fanout_marks_many_kept_outputs_from_few_inputs(self):
         flags = {"rejectfanout": True, "fanout_outputs_min": 25, "fanout_inputs_max": 2}
         self.assertEqual(tx_reject_reason(_pay_many(25), flags), "fanout")
@@ -633,6 +781,43 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(sidecar.whitelist_priority_add(-240, 1000, spam), 1240)
         self.assertEqual(sidecar.whitelist_priority_add(spam, 1000, spam), -spam + 1000)
         self.assertEqual(sidecar.whitelist_priority_add(spam * 4, 1000, spam), -spam * 4 + 1000)
+
+    def test_dry_run_prints_each_mark_once(self):
+        import io
+        from contextlib import redirect_stdout
+        raw = _pay_many(1, value=1).hex()
+        txid = "ab" * 32
+
+        class Node:
+            def call(self, method, params):
+                if method == "getrawmempool":
+                    return [txid]
+                if method == "getmempoolentry":
+                    return {"fees": {"base": 0.00001, "modified": 0.00001}, "weight": 400, "descendantcount": 1}
+                if method == "getrawtransaction":
+                    return raw
+                if method == "getmempooldescendants":
+                    return []
+                if method == "prioritisetransaction":
+                    raise AssertionError("dry run called the node")
+                raise RuntimeError(method)
+
+        marked = {}
+        decided = {}
+        flags = {"dust_sat_per_kvb": 3000}
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            sidecar.scan(Node(), flags, sidecar.DEFAULT_DELTA, True, decided, marked, set(), set(), set(), True)
+            sidecar.scan(Node(), flags, sidecar.DEFAULT_DELTA, True, decided, marked, set(), set(), set(), False)
+            decided[txid] = "fanout"
+            sidecar.scan(Node(), flags, sidecar.DEFAULT_DELTA, True, decided, marked, set(), set(), set(), False)
+            decided[txid] = None
+            sidecar.scan(Node(), flags, sidecar.DEFAULT_DELTA, True, decided, marked, set(), set(), set(), False)
+            sidecar.scan(Node(), flags, sidecar.DEFAULT_DELTA, True, decided, marked, set(), set(), set(), False)
+        text = buf.getvalue()
+        self.assertEqual(text.count("would mark"), 2)
+        self.assertEqual(text.count("would unmark"), 1)
+        self.assertNotIn(txid, marked)
 
     def test_a_child_is_marked_with_its_parent_and_unmarked_with_it(self):
         want = sidecar.wanted_marks(

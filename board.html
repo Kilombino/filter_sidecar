@@ -110,6 +110,9 @@
       <li>A whitelist package goes out only when that row is on and this scan marked the transaction. A package that only arrived from a peer is not passed on.</li>
     </ol>
     <p class="note">The gear can show a sample bitcoin.conf. Sift does not write that file and does not restart the node.</p>
+    <h2>Check one transaction</h2>
+    <p>Ask this node what the current rules would do with one txid. The call does not mark it. The address is the one this page was opened on. Replace <code>TXID</code>.</p>
+    <pre id="explain-curl"></pre>
   </section>
   <section id="spam" hidden></section>
   <section id="whitelist" hidden></section>
@@ -144,6 +147,9 @@
       <pre id="conf" hidden></pre>
       <p id="conf-save" hidden><button type="button" id="download-conf">Download</button> <span class="note">Optional. Replacing bitcoin.conf with this file makes these the node's defaults. Sift does not write that file.</span></p>
     </div>
+    <h2>Check one transaction</h2>
+    <p class="note">The same call as the main page. It stays here if that page later shows the mempool.</p>
+    <pre id="explain-curl-settings"></pre>
     <h2>Log <button type="button" id="refresh-tail">Refresh</button></h2>
     <pre id="log-tail">Loading</pre>
     <h2>Inbox</h2>
@@ -169,6 +175,11 @@
   </dialog>
 </main>
 <script>
+const explainLine = "curl -sS -X POST " + location.origin + "/api/explain \\\n  -H 'content-type: application/json' \\\n  -d '{\"txid\":\"TXID\"}'";
+for (const id of ["explain-curl", "explain-curl-settings"]) {
+  const box = document.getElementById(id);
+  if (box) box.textContent = explainLine;
+}
 const sections = ["home", "spam", "whitelist", "peers", "sent", "stopped"];
 function openTab(tab) {
   document.getElementById("settings").hidden = true;

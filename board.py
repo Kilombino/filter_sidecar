@@ -806,6 +806,213 @@ def _spent_scripts(log_path: Path, raw: bytes, cache: dict, node_box: dict) -> l
     return prevout_scripts(raw, fetch)
 
 
+def _saved_dial(rules: dict, shape_id: str) -> float | None:
+    """Dust or minimum-fee line already stored in the rules, in sat/vB."""
+    if shape_id == "dust-output":
+        stored = rules.get("dust_sat_per_kvb")
+        if isinstance(stored, bool) or not isinstance(stored, (int, float)) or stored <= 0:
+            return None
+        return float(stored) / 1000
+    if shape_id == "min-fee":
+        stored = rules.get("minfeerate_sat_vb")
+        if isinstance(stored, bool) or not isinstance(stored, (int, float)) or stored <= 0:
+            return None
+        return float(stored)
+    return None
+
+
+def apply_trial(rules: dict, trial) -> tuple[dict, float | None]:
+    """One-call overlay. The rules file is not written, so a node line the page refuses can be tried."""
+    if trial is None:
+        return rules, None
+    if not isinstance(trial, dict):
+        raise ValueError("trial must be an object")
+    overlay = trial.get("rules")
+    applied = rules
+    if overlay is not None:
+        if not isinstance(overlay, dict):
+            raise ValueError("trial rules must be an object")
+        applied = dict(rules)
+        applied.update(overlay)
+    sat = trial.get("sat_vb")
+    if sat is None:
+        return applied, None
+    try:
+        rate = float(sat)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("trial sat/vB must be a number") from exc
+    if rate <= 0:
+        raise ValueError("trial sat/vB must be above zero")
+    return applied, rate
+
+
+def _btc_to_sat(value) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(round(float(value) * 100_000_000))
+    except (TypeError, ValueError):
+        return None
+
+
+def _entry_facts(entry: dict | None) -> dict:
+    """Fee, weight, and sigops from one mempool entry. The modified fee is not used."""
+    if not isinstance(entry, dict):
+        return {"fee": None, "weight": None, "sigops": None}
+    weight = entry.get("weight")
+    sigops = entry.get("sigops")
+    return {
+        "fee": _btc_to_sat((entry.get("fees") or {}).get("base")),
+        "weight": weight if isinstance(weight, int) else None,
+        "sigops": sigops if isinstance(sigops, int) else None,
+    }
+
+
+def _base_package(node, txid: str, entry: dict, own_fee: int) -> tuple[int | None, int | None]:
+    """Descendant package from base fees. The modified descendant fee includes this sidecar's mark."""
+    count = entry.get("descendantcount") or 0
+    vsize = entry.get("descendantsize")
+    if not isinstance(count, int) or count <= 1 or not isinstance(vsize, int) or vsize <= 0:
+        return None, None
+    try:
+        kids = node.call("getmempooldescendants", [txid, True])
+    except RuntimeError:
+        return None, None
+    if not isinstance(kids, dict):
+        return None, None
+    total = own_fee
+    for row in kids.values():
+        if not isinstance(row, dict):
+            return None, None
+        fee = _btc_to_sat((row.get("fees") or {}).get("base"))
+        if fee is None:
+            return None, None
+        total += fee
+    return total, vsize
+
+
+def _parent_hex(node, txid: str) -> str | None:
+    try:
+        got = node.call("getrawtransaction", [txid])
+    except RuntimeError:
+        return None
+    return got if isinstance(got, str) and got else None
+
+
+def _marked_ancestor(node, txid: str, raw: bytes, rules: dict) -> dict | None:
+    """A mempool ancestor this node would mark. Direct parents come first."""
+    ordered = []
+    for prev, _vout in spamcore.tx_input_outpoints(raw) or []:
+        ordered.append(prev[::-1].hex())
+    try:
+        more = node.call("getmempoolancestors", [txid, False]) or []
+    except RuntimeError:
+        more = []
+    for item in more:
+        if isinstance(item, str):
+            ordered.append(item)
+    seen = []
+    for parent in ordered:
+        if not parent or parent == txid or parent in seen:
+            continue
+        seen.append(parent)
+        try:
+            entry = node.call("getmempoolentry", [parent])
+        except RuntimeError:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        try:
+            parent_hex = node.call("getrawtransaction", [parent])
+        except RuntimeError:
+            continue
+        if not isinstance(parent_hex, str):
+            continue
+        try:
+            parent_raw = bytes.fromhex(parent_hex)
+        except ValueError:
+            continue
+        facts = _entry_facts(entry)
+        reason = spamcore.tx_reject_reason(
+            parent_raw, rules, fee=facts["fee"], weight=facts["weight"], sigops=facts["sigops"],
+        )
+        if not reason:
+            continue
+        return {
+            "txid": parent,
+            "reason": reason,
+            "why": spamcore.match_why(
+                parent_raw, reason, rules, fee=facts["fee"], weight=facts["weight"], sigops=facts["sigops"],
+            ),
+        }
+    return None
+
+
+def explain_from_node(node, txid: str, rules: dict, trial=None) -> dict:
+    """Explain a txid. Mempool fee, weight, and package are included when the node still has the transaction."""
+    txid = str(txid or "").strip()
+    if not txid:
+        raise ValueError("give a raw transaction or a txid")
+    decoded = None
+    try:
+        got = node.call("getrawtransaction", [txid, True])
+    except RuntimeError:
+        got = None
+    if isinstance(got, dict) and isinstance(got.get("hex"), str):
+        decoded = got
+        raw_hex = got["hex"]
+    else:
+        try:
+            fetched = node.call("getrawtransaction", [txid])
+        except RuntimeError as exc:
+            raise ValueError("transaction was not found") from exc
+        if not isinstance(fetched, str):
+            raise ValueError("transaction was not found")
+        raw_hex = fetched
+    try:
+        raw = bytes.fromhex(raw_hex)
+    except ValueError as exc:
+        raise ValueError("raw transaction is not hex") from exc
+    try:
+        found = node.call("getmempoolentry", [txid])
+    except RuntimeError:
+        found = None
+    entry = found if isinstance(found, dict) else None
+    facts = _entry_facts(entry)
+    package_fee, package_vsize = (None, None)
+    if entry is not None and facts["fee"] is not None:
+        package_fee, package_vsize = _base_package(node, txid, entry, facts["fee"])
+    if facts["weight"] is None and isinstance(decoded, dict) and isinstance(decoded.get("weight"), int):
+        facts["weight"] = decoded["weight"]
+    if facts["fee"] is None and isinstance(decoded, dict):
+        verbose_fee = _btc_to_sat(decoded.get("fee"))
+        if verbose_fee is not None:
+            facts["fee"] = verbose_fee
+    prevouts = spamcore.prevout_scripts(raw, lambda parent: _parent_hex(node, parent)) if spamcore.single_opreturn(raw) else None
+    applied, sat_vb = apply_trial(rules, trial)
+    traced = explain_tx(
+        raw, applied, fee=facts["fee"], weight=facts["weight"], sigops=facts["sigops"],
+        package_fee_sat=package_fee, package_vsize=package_vsize,
+        prevouts=prevouts, sat_vb=sat_vb,
+    )
+    traced["in_mempool"] = entry is not None
+    traced["fee_sat"] = facts["fee"]
+    traced["weight"] = facts["weight"]
+    traced["sigops"] = facts["sigops"]
+    traced["package_fee_sat"] = package_fee
+    traced["package_vsize"] = package_vsize
+    if traced["decision"] == "allow" and traced["spam_reason"] is None:
+        parent = _marked_ancestor(node, txid, raw, applied)
+        if parent:
+            traced["child_of"] = parent
+            traced["decision"] = "mark"
+            traced["decided_by"] = f"child of {parent['reason']}"
+            traced["decision_why"] = f"parent {parent['txid']} is {parent['reason']}"
+    if trial:
+        traced["trial"] = True
+    return traced
+
+
 def explain_tx(
     raw: bytes, rules: dict, *, fee: int | None = None, weight: int | None = None,
     sigops: int | None = None, package_fee_sat: int | None = None,
@@ -817,13 +1024,18 @@ def explain_tx(
     call = dict(fee=fee, weight=weight, sigops=sigops, package_fee_sat=package_fee_sat, package_vsize=package_vsize, prevouts=prevouts)
     shapes = []
     for shape_id, (reason, _turn) in PREVIEW.items():
+        dial = sat_vb if sat_vb is not None else _saved_dial(rules, shape_id)
         try:
-            flags, _why = preview_flags(rules, shape_id, sat_vb)
+            flags, _why = preview_flags(rules, shape_id, dial)
         except ValueError:
             continue
         got = tx_reject_reason(raw, flags, **call)
         if got == reason:
-            shapes.append({"id": shape_id, "reason": got})
+            shapes.append({
+                "id": shape_id,
+                "reason": got,
+                "why": spamcore.match_why(raw, got, flags, fee=fee, weight=weight, sigops=sigops),
+            })
     quiet = dict(rules)
     whitelist_on = []
     for key, value in list(quiet.items()):
@@ -843,16 +1055,20 @@ def explain_tx(
             whitelists.append({"id": key, "cleared": spam})
     if spam and final is None and whitelists:
         decision, decided_by = "allow", whitelists[0]["id"]
+        decision_why = None
     elif final:
         decision, decided_by = "mark", final
+        decision_why = spamcore.match_why(raw, final, rules, fee=fee, weight=weight, sigops=sigops)
     else:
         decision, decided_by = "allow", None
+        decision_why = None
     return {
         "shapes": shapes,
         "whitelists": whitelists,
         "spam_reason": spam,
         "decision": decision,
         "decided_by": decided_by,
+        "decision_why": decision_why,
     }
 
 

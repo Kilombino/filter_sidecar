@@ -1,0 +1,12 @@
+{
+  "id": "SFS-23",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e803000000000000046a0200ff00000000",
+  "rules": {
+    "rejectopreturndata": true
+  },
+  "expect": {
+    "shape": "opreturn-data",
+    "decision": "mark",
+    "reason": "opreturndata"
+  }
+}

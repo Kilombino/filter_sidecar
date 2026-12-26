@@ -1,0 +1,13 @@
+{
+  "id": "SFS-26",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff020000000000000000036a01010000000000000000036a010100000000",
+  "rules": {
+    "rejectopreturnstack": true,
+    "opreturn_count_min": 2
+  },
+  "expect": {
+    "shape": "opreturn-stack",
+    "decision": "mark",
+    "reason": "opreturnstack"
+  }
+}

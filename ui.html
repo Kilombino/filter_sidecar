@@ -23,6 +23,7 @@
   #knots dl { margin: 0.6rem 0 0; }
   #knots dt { font-family: ui-monospace, monospace; margin-top: 0.7rem; }
   button { background: #244; color: #eee; border: 0; border-radius: 6px; padding: 0.55rem 0.9rem; font-size: 1rem; }
+  #explain-curl { background: #111; color: #ddd; padding: 0.7rem; overflow: auto; border-radius: 6px; font-size: 0.85rem; }
   #status { min-height: 1.4rem; }
   .err { color: #f99; }
 </style>
@@ -33,11 +34,15 @@
   <p class="tag">a spam filter and whitelist sidecar for Bitcoin nodes · blake2b</p>
   <p>This page edits <span class="file" id="path"></span>. Sift reads that file on its next poll. Turning a rule on marks matching transactions in the mempool. Turning it off removes that mark. It does not change the Knots config and it does not restart Knots.</p>
   <p><a href="/">Back</a></p>
+  <h2>Check one transaction</h2>
+  <p>Ask this node what the saved rules would do with one txid. The call does not mark it. The address is the one this page was opened on. Replace <code>TXID</code>. This stays on the settings page if the main page later shows the mempool.</p>
+  <pre id="explain-curl"></pre>
   <form id="form"></form>
   <p><button type="submit" form="form">Save rules</button></p>
   <p id="status"></p>
 </main>
 <script>
+document.querySelector("#explain-curl").textContent = "curl -sS -X POST " + location.origin + "/api/explain \\\n  -H 'content-type: application/json' \\\n  -d '{\"txid\":\"TXID\"}'";
 const form = document.querySelector("#form");
 const statusEl = document.querySelector("#status");
 let meta = null;

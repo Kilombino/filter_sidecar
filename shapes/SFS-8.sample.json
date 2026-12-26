@@ -1,0 +1,12 @@
+{
+  "id": "SFS-8",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e80300000000000005036f72646d00000000",
+  "rules": {
+    "rejectbareinscription": true
+  },
+  "expect": {
+    "shape": "bare-inscription",
+    "decision": "mark",
+    "reason": "bareinscription"
+  }
+}

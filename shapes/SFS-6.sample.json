@@ -1,0 +1,12 @@
+{
+  "id": "SFS-6",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e80300000000000002006300000000",
+  "rules": {
+    "rejectdeadbranches": true
+  },
+  "expect": {
+    "shape": "dead-branch",
+    "decision": "mark",
+    "reason": "deadbranch"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "SFS-7",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e80300000000000005036162637500000000",
+  "rules": {
+    "rejectbareenvelopes": true
+  },
+  "expect": {
+    "shape": "bare-envelope",
+    "decision": "mark",
+    "reason": "bareenvelope"
+  }
+}

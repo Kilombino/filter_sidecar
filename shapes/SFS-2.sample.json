@@ -1,0 +1,12 @@
+{
+  "id": "SFS-2",
+  "raw": "010000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e803000000000000046a5d010000000000",
+  "rules": {
+    "rejectrunestones": true
+  },
+  "expect": {
+    "shape": "runestone",
+    "decision": "mark",
+    "reason": "runestone"
+  }
+}
