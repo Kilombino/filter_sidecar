@@ -806,6 +806,56 @@ def _spent_scripts(log_path: Path, raw: bytes, cache: dict, node_box: dict) -> l
     return prevout_scripts(raw, fetch)
 
 
+def explain_tx(
+    raw: bytes, rules: dict, *, fee: int | None = None, weight: int | None = None,
+    sigops: int | None = None, package_fee_sat: int | None = None,
+    package_vsize: int | None = None, prevouts: list[bytes] | None = None,
+    sat_vb: float | None = None,
+) -> dict:
+    """Trace for one transaction. A spam shape and a whitelist pass can both be true."""
+    from spamcore import tx_is_ark_whitelist, tx_reject_reason
+    call = dict(fee=fee, weight=weight, sigops=sigops, package_fee_sat=package_fee_sat, package_vsize=package_vsize, prevouts=prevouts)
+    shapes = []
+    for shape_id, (reason, _turn) in PREVIEW.items():
+        try:
+            flags, _why = preview_flags(rules, shape_id, sat_vb)
+        except ValueError:
+            continue
+        got = tx_reject_reason(raw, flags, **call)
+        if got == reason:
+            shapes.append({"id": shape_id, "reason": got})
+    quiet = dict(rules)
+    whitelist_on = []
+    for key, value in list(quiet.items()):
+        if key.startswith("whitelist_") and value is True:
+            quiet[key] = False
+            whitelist_on.append(key)
+    spam = tx_reject_reason(raw, quiet, **call)
+    final = tx_reject_reason(raw, rules, **call)
+    whitelists = []
+    if tx_is_ark_whitelist(raw, rules, fee):
+        whitelists.append({"id": "whitelist_ark_zero_anchor", "cleared": spam})
+    for key in whitelist_on:
+        trial = dict(quiet)
+        trial[key] = True
+        after = tx_reject_reason(raw, trial, **call)
+        if spam and after != spam:
+            whitelists.append({"id": key, "cleared": spam})
+    if spam and final is None and whitelists:
+        decision, decided_by = "allow", whitelists[0]["id"]
+    elif final:
+        decision, decided_by = "mark", final
+    else:
+        decision, decided_by = "allow", None
+    return {
+        "shapes": shapes,
+        "whitelists": whitelists,
+        "spam_reason": spam,
+        "decision": decision,
+        "decided_by": decided_by,
+    }
+
+
 def preview_mempool(log_path: Path, rules: dict, shape_id: str, sat_vb: float | None, proposal: dict | None = None) -> dict:
     """Transactions this check would block, or a whitelist would put back. Nothing is marked."""
     shape_id = slug_of(shape_id)

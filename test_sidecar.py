@@ -101,6 +101,21 @@ class RulesTest(unittest.TestCase):
         # A one-input one-output payment is not spam under an empty ruleset.
         self.assertIsNone(tx_reject_reason(op_return, {}))
 
+    def test_explain_shows_the_fanout_shape_and_a_whitelist_that_clears_data(self):
+        import board
+        fan = _pay_many(25)
+        traced = board.explain_tx(fan, {"rejectfanout": True, "fanout_outputs_min": 25, "fanout_inputs_max": 2})
+        self.assertIn("fan-out", [row["id"] for row in traced["shapes"]])
+        self.assertEqual(traced["decision"], "mark")
+        self.assertEqual(traced["decided_by"], "fanout")
+        self.assertEqual(traced["whitelists"], [])
+        commit = _one_output(b"\x6a\x20" + b"\xab" * 32)
+        cleared = board.explain_tx(commit, {"datacarrier": False, "whitelist_commitment_32": True})
+        self.assertEqual(cleared["spam_reason"], "datacarrier")
+        self.assertEqual(cleared["decision"], "allow")
+        self.assertEqual(cleared["decided_by"], "whitelist_commitment_32")
+        self.assertEqual(cleared["whitelists"][0]["id"], "whitelist_commitment_32")
+
     def test_fanout_marks_many_kept_outputs_from_few_inputs(self):
         flags = {"rejectfanout": True, "fanout_outputs_min": 25, "fanout_inputs_max": 2}
         self.assertEqual(tx_reject_reason(_pay_many(25), flags), "fanout")

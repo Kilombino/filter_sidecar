@@ -299,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
         self._write_rules_to(self.rules_path, rules)
 
     def do_POST(self) -> None:
-        if self.path not in {"/api/rules", "/api/shape", "/api/test", "/api/local", "/api/peers", "/api/shapes", "/api/shapes/import", "/api/shapes/pr"}:
+        if self.path not in {"/api/rules", "/api/shape", "/api/test", "/api/explain", "/api/local", "/api/peers", "/api/shapes", "/api/shapes/import", "/api/shapes/pr"}:
             self._json(404, {"error": "not found"})
             return
         try:
@@ -347,6 +347,24 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("unknown peer action")
                 self._write_rules_to(path, rows)
                 self._json(200, {"peers": rows})
+                return
+            if self.path == "/api/explain":
+                raw_hex = str(incoming.get("raw") or "").strip()
+                if not raw_hex:
+                    txid = str(incoming.get("txid") or "").strip()
+                    if not txid:
+                        raise ValueError("give a raw transaction or a txid")
+                    import sidecar
+                    node = sidecar.Node(board._config_for_log(self.log_path))
+                    fetched = node.call("getrawtransaction", [txid])
+                    if not isinstance(fetched, str):
+                        raise ValueError("transaction was not found")
+                    raw_hex = fetched
+                try:
+                    raw = bytes.fromhex(raw_hex)
+                except ValueError as exc:
+                    raise ValueError("raw transaction is not hex") from exc
+                self._json(200, board.explain_tx(raw, previous))
                 return
             if self.path == "/api/test":
                 sat = incoming.get("sat_vb")
